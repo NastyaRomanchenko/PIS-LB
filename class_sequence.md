@@ -52,7 +52,7 @@ sequenceDiagram
             AppRepo-->>Service: Application с app_id
             Service->>DocRepo: saveAll(app_id, dto.documents)
             DocRepo-->>Service: сохранённые Document
-            Service->>History: record(app_id, «Подано», initiator applicant, комментарий о сроке)
+            Service->>History: record(app_id, «Подана», initiator applicant, комментарий о сроке)
             History-->>Service: событие StatusHistory сохранено
             Service-->>Controller: CreationResult.created(app_id, DeadlineInfo)
             Controller-->>View: 201 Created: номер заявки,<br/>контрольная дата по применённой альтернативе или предупреждение
@@ -77,7 +77,7 @@ sequenceDiagram
 | `:OrganizationRepository` | Доступ к справочнику `ORGANIZATION`: выбор организации заявки для проверки типа. |
 | `:ApplicationRepository` | Сохранение записи `APPLICATION` со статусом «Подана», возврат `app_id`; вызывается только после успешной проверки типа организации. |
 | `:DocumentRepository` | Сохранение приложенных файлов как записей `DOCUMENT`, привязанных к `app_id`. |
-| `:StatusHistoryService` | Запись первого события истории `STATUS_HISTORY` (статус «Подано», инициатор — заявитель, комментарий о контрольном сроке и применённой альтернативе). |
+| `:StatusHistoryService` | Запись первого события истории `STATUS_HISTORY` (статус «Подана», инициатор — заявитель, комментарий о контрольном сроке и применённой альтернативе). |
 
 ## 3. Ход выполнения
 
