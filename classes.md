@@ -50,7 +50,7 @@ classDiagram
     }
 
     class DeadlineService {
-        +determineApplicableItem(entryDate, entryPurpose, stayDurationDays, patentApplicationDate) DeadlineInfo
+        +determineApplicableItem(entryDate, entryPurpose, stayDurationDays, workAuthorizationApplicationDate) DeadlineInfo
         +isMedicalResultLate(issueDate, deadline) bool
         +isPolicyIssuedBeforeWork(issueDate, workStartDate) bool
     }
@@ -134,7 +134,7 @@ classDiagram
         -Date entryDate
         -EntryPurpose entryPurpose
         -int stayDurationDays
-        -Date patentApplicationDate
+        -Date workAuthorizationApplicationDate
         -bool hasExistingPolicy
         -Date plannedWorkStartDate
         -DateTime createdAt
@@ -264,9 +264,11 @@ classDiagram
 
 | Пункт | Проверка в приложении |
 | --- | --- |
-| **3.1** | Для трудовой цели контрольная дата равна дате обращения за патентом или разрешением на работу при наличии такого обращения. В остальных случаях — дата въезда плюс 30 календарных дней. |
+| **3.1** | Для трудовой цели `workAuthorizationApplicationDate` — дата подачи заявления на оформление патента или разрешения на работу. Если дата указана, она становится контрольной. При отсутствии обращения контрольная дата равна дате въезда плюс 30 календарных дней. |
 | **3.2** | При иной цели и пребывании более 90 суток контрольная дата равна дате въезда плюс 90 календарных дней. При иной цели и пребывании до 90 суток включительно контрольной даты нет. |
 | **3.3** | Пункт применяется при отсутствии полиса к гражданам Азербайджана, Таджикистана, Узбекистана, Молдовы, Украины, Киргизии, Казахстана и Армении. При неприменимости пункта портал объясняет причину, и заявка на полис по этому пункту не создаётся. При выдаче полиса дата оформления должна предшествовать дате начала работы, а дата начала работы должна входить в период действия полиса включительно. При нарушении этих условий сотрудник получает ошибки, и выдача не завершается. |
+
+`Application.workAuthorizationApplicationDate` соответствует `APPLICATION.patent_application_date` в [ER-модели](er.md). В [классовой последовательности](class_sequence.md) та же дата передаётся в `determineApplicableItem` под именем `patentApplicationDate`.
 
 При подаче заявки на освидетельствование пропуск контрольной даты приводит к предупреждению. Портал всё равно сохраняет заявку и возвращает её номер. При публикации заключения срок получения результата проверяется отдельно по дате выдачи. Так сохраняются исходы [системной последовательности](system_sequence.md) и отдельный контроль результата из [ER-модели](er.md).
 
