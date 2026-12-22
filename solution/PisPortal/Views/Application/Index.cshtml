@@ -1,0 +1,46 @@
+@model ApplicationList
+@{
+    ViewData["Title"] = "Главная";
+    var actor = (Actor)ViewData["Actor"]!;
+}
+@if (actor.Employee is Employee employee)
+{
+    <div class="eyebrow">@employee.Organization.ServiceArea · @employee.Position</div>
+    <h1>@employee.Organization.Name</h1>
+    <div class="stats">
+        @foreach (var status in Enum.GetValues<ApplicationStatus>())
+        {
+            <a class="card" href="/applications?status=@status">
+                <span class="badge @status">@status.Label()</span>
+                <strong>@Model.Items.Count(a => a.CurrentStatus == status)</strong>
+            </a>
+        }
+    </div>
+}
+else
+{
+    <section class="hero">
+        <div>
+            <div class="eyebrow">Личный кабинет</div>
+            <h1>@actor.User.FullName</h1>
+            <p>@actor.User.Phone <span>·</span> @actor.User.Citizenship</p>
+        </div>
+        <img src="/medical.png" alt="" />
+    </section>
+    <h2>Услуги</h2>
+    <div class="services">
+        @foreach (var type in Enum.GetValues<ServiceType>())
+        {
+            <a class="card service" href="/applications/new/@type">
+                <i class="tile @type bi bi-@type.Icon()"></i>
+                <div>
+                    <h3>@type.Title()</h3>
+                    <p>@(type == ServiceType.Medical ? "Получить медицинское заключение" : "Оформить полис ОМС или ДМС")</p>
+                </div>
+                <i class="bi bi-arrow-up-right"></i>
+            </a>
+        }
+    </div>
+}
+<div class="row-title"><h2>Последние заявления</h2><a href="/applications">Все заявления <i class="bi bi-arrow-right"></i></a></div>
+<partial name="_Rows" model="Model.Items.Take(5)" />

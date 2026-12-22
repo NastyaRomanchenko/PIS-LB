@@ -1,0 +1,43 @@
+@{
+    var actor = ViewData["Actor"] as Actor;
+    var home = Context.Request.Path == "/";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · МедПортал</title>
+    <link rel="stylesheet" href="/lib/bootstrap-reboot.min.css" />
+    <link rel="stylesheet" href="/lib/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="/site.css" asp-append-version="true" />
+    <script src="/site.js" asp-append-version="true" defer></script>
+</head>
+<body class="@(actor == null ? "auth" : "")">
+<header>
+    <div class="wrap bar">
+        <a href="/" class="brand"><i class="bi bi-heart-pulse-fill"></i>Мед<span>Портал</span></a>
+        @if (actor != null)
+        {
+            <nav>
+                <a class="@(home ? "active" : "")" href="/">Главная</a>
+                <a class="@(!home ? "active" : "")" href="/applications">Заявления</a>
+            </nav>
+            <div class="account">
+                <i class="bi bi-person"></i>
+                <div><strong>@actor.User.FullName</strong><small>@actor.Role</small></div>
+            </div>
+            <form method="post" action="/logout" asp-antiforgery="true">
+                <button class="logout" title="Выйти" aria-label="Выйти"><i class="bi bi-box-arrow-right"></i></button>
+            </form>
+        }
+        else
+        {
+            <div class="caption"><i class="bi bi-mortarboard"></i> Учебный портал</div>
+        }
+    </div>
+</header>
+<main class="wrap">@RenderBody()</main>
+<footer class="wrap"><span>МедПортал · Учебный проект</span><span>Команда 67</span></footer>
+</body>
+</html>

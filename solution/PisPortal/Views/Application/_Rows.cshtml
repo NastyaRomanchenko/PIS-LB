@@ -1,0 +1,22 @@
+@model IEnumerable<Application>
+@{
+    var actor = (Actor)ViewData["Actor"]!;
+}
+<div class="card rows">
+    @if (!Model.Any())
+    {
+        <div class="empty"><i class="bi bi-inbox"></i> Здесь пока нет заявлений</div>
+    }
+    @foreach (var item in Model)
+    {
+        <a class="item" href="/applications/@item.Id">
+            <i class="tile @item.AppType bi bi-@item.AppType.Icon()"></i>
+            <div class="summary">
+                <strong>@(actor.IsStaff ? item.Applicant.FullName : item.AppType.Title())</strong>
+                <small>№ @item.Id от @item.CreatedAt.ToString("dd.MM.yyyy") · @(actor.IsStaff ? item.Applicant.Phone : item.Organization.Name)</small>
+            </div>
+            <span class="badge @item.CurrentStatus">@item.CurrentStatus.Label()</span>
+            <i class="bi bi-chevron-right"></i>
+        </a>
+    }
+</div>

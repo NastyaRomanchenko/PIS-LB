@@ -1,0 +1,54 @@
+@model bool
+@{
+    ViewData["Title"] = Model ? "Регистрация" : "Вход";
+    var previous = Context.Request.HasFormContentType ? Context.Request.Form : null;
+}
+<div class="login-grid">
+    <section class="intro">
+        <h1>Медицинские услуги<br />для иностранных<br />граждан</h1>
+        <p>Подайте заявление на освидетельствование<br class="wide" /> или полис и получите результат онлайн.</p>
+        <div class="art"><img src="/medical.png" alt="" /></div>
+    </section>
+    <section class="card login">
+        <div class="switch">
+            <a class="@(!Model ? "chosen" : "")" href="/login">Вход</a>
+            <a class="@(Model ? "chosen" : "")" href="/register">Регистрация</a>
+        </div>
+        <h2>@(Model ? "Создать аккаунт" : "Вход в кабинет")</h2>
+        <form method="post" action="@(Model ? "/register" : "/login")" asp-antiforgery="true" class="stack">
+            @if (ViewData["Error"] != null)
+            {
+                <div role="alert" class="error">@ViewData["Error"]</div>
+            }
+            @if (Model)
+            {
+                <label>Фамилия и имя<input name="fullName" value="@(previous?["fullName"])" required maxlength="120" autocomplete="name" placeholder="Как в документе" /></label>
+                <label>Гражданство
+                    <input name="citizenship" list="countries" value="@(previous?["citizenship"])" required maxlength="80" placeholder="Выберите или введите страну" />
+                    <datalist id="countries">
+                        @foreach (var country in ApplicationValidator.EligibleCountries)
+                        {
+                            <option value="@country"></option>
+                        }
+                    </datalist>
+                </label>
+            }
+            <label>Номер телефона
+                <input type="tel" name="phone" value="@(previous?["phone"])" required maxlength="24" autocomplete="tel" placeholder="+7 900 000-00-00" />
+            </label>
+            <label>Код из СМС
+                <input name="code" inputmode="numeric" required maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="6 цифр" />
+            </label>
+            <div class="tip"><i class="bi bi-info-circle"></i> Учебный код для всех номеров <b>123456</b></div>
+            <button class="primary">@(Model ? "Зарегистрироваться" : "Войти") <i class="bi bi-arrow-right"></i></button>
+        </form>
+        @if (!Model)
+        {
+            <details class="demo"><summary>Демонстрационные аккаунты сотрудников</summary>
+                <small>Нажмите на номер, чтобы заполнить форму входа.</small>
+                <button type="button" data-phone="+79000000001">Медцентр «Урал» <b>+79000000001</b></button>
+                <button type="button" data-phone="+79000000002">СК «Гарант» <b>+79000000002</b></button>
+            </details>
+        }
+    </section>
+</div>

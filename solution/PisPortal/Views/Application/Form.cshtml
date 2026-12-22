@@ -1,0 +1,126 @@
+@model ApplicationView
+@{
+    var form = Model.Form;
+    var actor = (Actor)ViewData["Actor"]!;
+    var edit = Model.Original;
+    var request = edit?.Requests.Single(r => !r.IsResolved);
+    var medical = form.AppType == ServiceType.Medical;
+    var action = edit == null ? "/applications" : $"/applications/{edit.Id}/corrections/{request!.Id}";
+    var back = edit == null ? "/" : $"/applications/{edit.Id}";
+    ViewData["Title"] = edit == null ? form.AppType.Title() : $"Доработка заявления № {edit.Id}";
+}
+<a class="back" href="@back"><i class="bi bi-arrow-left"></i> @(edit == null ? "Главная" : "К заявлению")</a>
+<h1>@ViewData["Title"]</h1>
+<div class="columns">
+    <form class="stack" method="post" action="@action" asp-antiforgery="true" enctype="multipart/form-data" data-application>
+        <input type="hidden" name="SubmissionKey" value="@form.SubmissionKey" />
+        <input type="hidden" name="AppType" value="@form.AppType" />
+        @if (request != null)
+        {
+            <div class="notice"><b>Запрос сотрудника</b><div>@request.Reason</div></div>
+        }
+        <section class="card stack">
+            <h2>Данные заявления</h2>
+            @if (medical)
+            {
+                <label>Медицинская организация
+                    <select name="OrgId" required disabled="@(edit != null)">
+                        <option value="">Выберите клинику</option>
+                        @foreach (var office in Model.Offices)
+                        {
+                            <option value="@office.Id" selected="@(form.OrgId == office.Id)">@office.Name · @office.ServiceArea, @office.Address</option>
+                        }
+                    </select>
+                </label>
+                <label>Цель въезда
+                    <select name="EntryPurpose" required>
+                        <option value="">Выберите цель</option>
+                        <option value="Work" selected="@(form.EntryPurpose == EntryPurpose.Work)">Трудовая деятельность</option>
+                        <option value="Other" selected="@(form.EntryPurpose == EntryPurpose.Other)">Иная цель</option>
+                    </select>
+                </label>
+                <div class="pair">
+                    <label>Дата въезда<input name="EntryDate" type="date" required max="@PortalClock.Today.ToString("yyyy-MM-dd")" value="@form.EntryDate?.ToString("yyyy-MM-dd")" /></label>
+                    <label>Срок пребывания, суток<input name="StayDurationDays" type="number" required min="1" placeholder="Например, 120" value="@form.StayDurationDays" /></label>
+                </div>
+                <label id="work-date">Дата обращения за патентом или разрешением на работу
+                    <input name="WorkAuthorizationApplicationDate" type="date" max="@PortalClock.Today.ToString("yyyy-MM-dd")" value="@form.WorkAuthorizationApplicationDate?.ToString("yyyy-MM-dd")" />
+                    <small>Оставьте пустым, если ещё не обращались.</small>
+                </label>
+            }
+            else
+            {
+                <label>Место пребывания
+                    <select name="PlaceOfStay" required disabled="@(edit != null)">
+                        <option value="">Выберите город</option>
+                        @foreach (var city in Model.Offices.Select(o => o.ServiceArea).Distinct())
+                        {
+                            <option selected="@(city == form.PlaceOfStay)">@city</option>
+                        }
+                    </select>
+                    @if (edit != null)
+                    {
+                        <input type="hidden" name="PlaceOfStay" value="@form.PlaceOfStay" />
+                        <small>Страховщик обслуживает только этот город. Для другого города подайте новое заявление.</small>
+                    }
+                </label>
+                <label>Страховая компания
+                    <select name="OrgId" required disabled="@(edit != null)">
+                        <option value="">Выберите страховщика</option>
+                        @foreach (var office in Model.Offices)
+                        {
+                            <option value="@office.Id" data-city="@office.ServiceArea" selected="@(form.OrgId == office.Id)">@office.Name · @office.Address</option>
+                        }
+                    </select>
+                </label>
+                <label>Есть действующий полис ОМС или ДМС?
+                    <select name="HasExistingPolicy" required>
+                        <option value="">Выберите ответ</option>
+                        <option value="false" selected="@(form.HasExistingPolicy == false)">Нет</option>
+                        <option value="true">Да</option>
+                    </select>
+                </label>
+                <label>Планируемое начало работы (UTC+5)
+                    <input type="datetime-local" name="PlannedWorkStartAt" required value="@form.PlannedWorkStartAt?.ToString("yyyy-MM-ddTHH:mm")" />
+                </label>
+            }
+            @if (edit != null)
+            {
+                <input type="hidden" name="OrgId" value="@form.OrgId" />
+            }
+        </section>
+        <section class="card stack">
+            <h2>Документы</h2>
+            @if (edit != null)
+            {
+                <partial name="_Documents" model="edit" />
+            }
+            <label class="upload"><i class="bi bi-cloud-arrow-up"></i> Прикрепить документы
+                <small>До трёх файлов за одну отправку · PDF, JPG или PNG до 5 МБ каждый</small>
+                <input type="file" name="Documents" accept=".png,.jpg,.jpeg,.pdf" multiple />
+            </label>
+        </section>
+        <div class="error" role="alert" hidden></div>
+        <div class="actions"><button class="primary">@(edit == null ? "Подать заявление" : "Отправить исправления") <i class="bi bi-arrow-right"></i></button><a href="@back">Отмена</a></div>
+    </form>
+    <aside class="stack">
+        <section class="card">
+            <h3>Заявитель</h3>
+            <p>@actor.User.FullName<br />@actor.User.Phone<br />@actor.User.Citizenship</p>
+        </section>
+        <section class="card info">
+            <h3><i class="bi bi-clock"></i> Сроки и условия</h3>
+            @if (medical)
+            {
+                <p>Для работы пройдите освидетельствование в течение 30 дней со дня въезда или к моменту обращения за патентом или разрешением на работу.</p>
+                <p>При иной цели и пребывании более 90 суток срок составляет 90 дней со дня въезда.</p>
+            }
+            else
+            {
+                <p>Полис нужно оформить до начала работы. Он должен действовать в день выхода на работу.</p>
+                <p>Услуга доступна при отсутствии полиса для граждан следующих стран.</p>
+                <p>@string.Join(", ", ApplicationValidator.EligibleCountries).</p>
+            }
+        </section>
+    </aside>
+</div>

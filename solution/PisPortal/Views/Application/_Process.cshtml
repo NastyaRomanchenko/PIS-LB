@@ -1,0 +1,57 @@
+@model Application
+@{
+    var currentId = StatusHistoryService.ListByApplication(Model).First().Id;
+    var medical = Model.AppType == ServiceType.Medical;
+    var url = $"/applications/{Model.Id}/";
+}
+<section class="card stack">
+    <h2>Обработка заявления</h2>
+    <details>
+        <summary>Запросить доработку</summary>
+        <form class="stack" method="post" action="@(url + "request")" asp-antiforgery="true" data-application>
+            <input type="hidden" name="eventId" value="@currentId" />
+            <label>Что нужно исправить или приложить?<textarea name="reason" required maxlength="1000" rows="3"></textarea></label>
+            <div class="error" role="alert" hidden></div>
+            <button class="secondary">Отправить запрос</button>
+        </form>
+    </details>
+    <details>
+        <summary>@(medical ? "Оформить заключение" : "Оформить полис")</summary>
+        <form class="stack" method="post" action="@(url + (medical ? "medical" : "policy"))" asp-antiforgery="true" data-application>
+            <input type="hidden" name="eventId" value="@currentId" />
+            @if (medical)
+            {
+                var checks = new[] {
+                    ("NoDrugAddiction", "Заболевание наркоманией"),
+                    ("NoInfectiousDiseasesDangerousToOthers", "Инфекции, представляющие опасность для окружающих"),
+                    ("NoHiv", "ВИЧ-инфекция")
+                };
+                @foreach (var (key, label) in checks)
+                {
+                    <label>@label
+                        <select name="@key" required>
+                            <option value="">Выберите результат</option>
+                            <option value="true">Не выявлено</option>
+                            <option value="false">Выявлено</option>
+                        </select>
+                    </label>
+                }
+                <label>Комментарий врача (если нужен)<textarea name="Comments" rows="2" maxlength="1000"></textarea></label>
+            }
+            else
+            {
+                <div class="pair">
+                    <label>Тип полиса<select name="PolicyType" required><option value="Oms">ОМС</option><option value="Dms">ДМС</option></select></label>
+                    <label>Номер полиса<input name="PolicyNumber" required maxlength="50" /></label>
+                </div>
+                <div class="pair">
+                    <label>Действует с<input name="ValidFrom" type="date" required /></label>
+                    <label>Действует по<input name="ValidTo" type="date" required /></label>
+                </div>
+                <small>Время оформления фиксируется при выдаче. Полис должен действовать в день начала работы.</small>
+            }
+            <div class="error" role="alert" hidden></div>
+            <button class="primary">@(medical ? "Выдать заключение" : "Выдать полис")</button>
+        </form>
+    </details>
+</section>

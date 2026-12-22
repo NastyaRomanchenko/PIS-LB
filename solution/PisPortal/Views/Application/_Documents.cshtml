@@ -1,0 +1,7 @@
+@model Application
+@foreach (var file in Model.Documents.OrderBy(d => d.Id))
+{
+    <a class="file" href="@file.FileUrl"><i class="bi bi-file-earmark-arrow-down"></i> @file.FileName
+        <small>@(file.RequestId == null ? "При подаче" : $"По запросу № {file.RequestId}")</small>
+    </a>
+}

@@ -1,0 +1,14 @@
+@model ApplicationList
+@{
+    ViewData["Title"] = "Заявления";
+    var actor = (Actor)ViewData["Actor"]!;
+}
+<h1>@(actor.IsStaff ? "Заявления организации" : "Мои заявления")</h1>
+<div class="filters">
+    <a class="@(Model.Filter == null ? "selected" : "")" href="/applications">Все</a>
+    @foreach (var status in Enum.GetValues<ApplicationStatus>())
+    {
+        <a class="@(Model.Filter == status ? "selected" : "")" href="/applications?status=@status">@status.Label()</a>
+    }
+</div>
+<partial name="_Rows" model="Model.Items" />

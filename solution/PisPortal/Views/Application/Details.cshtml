@@ -1,0 +1,107 @@
+@model Application
+@inject DeadlineService Deadlines
+@{
+    ViewData["Title"] = $"Заявление № {Model.Id}";
+    var actor = (Actor)ViewData["Actor"]!;
+    var medical = Model.AppType == ServiceType.Medical;
+    var events = StatusHistoryService.ListByApplication(Model).ToList();
+    var current = events.First();
+}
+<a class="back" href="/applications"><i class="bi bi-arrow-left"></i> Заявления</a>
+<div class="detail-title"><h1>@ViewData["Title"]</h1><span class="badge @Model.CurrentStatus">@Model.CurrentStatus.Label()</span></div>
+<p class="lead">@Model.AppType.Title() · @Model.CreatedAt.ToString("dd.MM.yyyy HH:mm")</p>
+<div class="columns">
+    <div class="stack">
+        @if (Model.CurrentStatus == ApplicationStatus.NeedsCorrection)
+        {
+            <section class="notice stack">
+                <h3>Запрос на доработку № @Model.Requests.Single(r => !r.IsResolved).Id</h3>
+                <div>@current.Comment</div>
+                @if (!actor.IsStaff)
+                {
+                    <a class="primary" href="/applications/@Model.Id/edit">Исправить заявление <i class="bi bi-arrow-right"></i></a>
+                }
+            </section>
+        }
+        @if (Model.CurrentStatus == ApplicationStatus.Completed)
+        {
+            <section class="card result">
+                @if (Model.MedicalResult is MedicalResult result)
+                {
+                    <h2>Медицинское заключение</h2>
+                    <p>Освидетельствование @(result.IsValid ? "пройдено" : "не пройдено") · @result.IssueDate.ToString("dd.MM.yyyy")</p>
+                    <dl>
+                        <dt>Заболевание наркоманией</dt><dd>@Display.Finding(result.NoDrugAddiction)</dd>
+                        <dt>Инфекции, опасные для окружающих</dt><dd>@Display.Finding(result.NoInfectiousDiseasesDangerousToOthers)</dd>
+                        <dt>ВИЧ-инфекция</dt><dd>@Display.Finding(result.NoHiv)</dd>
+                        @if (result.Comments != null)
+                        {
+                            <dt>Комментарий врача</dt><dd>@result.Comments</dd>
+                        }
+                    </dl>
+                }
+                @if (Model.InsurancePolicy is InsurancePolicy policy)
+                {
+                    <h2>Полис @(policy.PolicyType == PolicyType.Oms ? "ОМС" : "ДМС") № @policy.PolicyNumber</h2>
+                    <p>@Model.Organization.Name</p>
+                    <dl>
+                        <dt>Оформлен</dt><dd>@policy.IssuedAt.ToString("dd.MM.yyyy HH:mm")</dd>
+                        <dt>Действует</dt><dd>@policy.ValidFrom.ToString("dd.MM.yyyy") — @policy.ValidTo.ToString("dd.MM.yyyy")</dd>
+                    </dl>
+                }
+                <button type="button" class="secondary" id="print"><i class="bi bi-printer"></i> Распечатать</button>
+            </section>
+        }
+        <section class="card">
+            <h2>Данные заявления</h2>
+            <dl>
+                <dt>Заявитель</dt><dd>@Model.Applicant.FullName</dd>
+                <dt>Телефон</dt><dd>@Model.Applicant.Phone</dd>
+                <dt>Гражданство</dt><dd>@Model.Applicant.Citizenship</dd>
+                <dt>Организация</dt><dd>@Model.Organization.Name<br /><small>@Model.Organization.ServiceArea, @Model.Organization.Address</small></dd>
+                @if (medical)
+                {
+                    <dt>Цель въезда</dt><dd>@(Model.EntryPurpose == EntryPurpose.Work ? "Трудовая деятельность" : "Иная цель")</dd>
+                    <dt>Въезд в РФ</dt><dd>@Model.EntryDate?.ToString("dd.MM.yyyy")</dd>
+                    <dt>Срок пребывания</dt><dd>@Model.StayDurationDays сут.</dd>
+                    @if (Model.WorkAuthorizationApplicationDate.HasValue)
+                    {
+                        <dt>Обращение за патентом или разрешением</dt><dd>@Model.WorkAuthorizationApplicationDate?.ToString("dd.MM.yyyy")</dd>
+                    }
+                }
+                else
+                {
+                    <dt>Место пребывания</dt><dd>@Model.PlaceOfStay</dd>
+                    <dt>Полис при подаче</dt><dd>@(Model.HasExistingPolicy == true ? "Есть" : "Отсутствует")</dd>
+                    <dt>Начало работы</dt><dd>@Model.PlannedWorkStartAt?.ToString("dd.MM.yyyy HH:mm") (UTC+5)</dd>
+                }
+            </dl>
+            @if (medical)
+            {
+                var submitted = events.First(h => h.Status == ApplicationStatus.Submitted);
+                var deadline = Deadlines.ForApplication(Model, DateOnly.FromDateTime(submitted.ChangedAt));
+                <div class="@(deadline.Overdue ? "notice" : "tip")">@deadline.Summary</div>
+            }
+            @if (Model.Documents.Count > 0)
+            {
+                <h3 class="attachments">Документы</h3>
+                <partial name="_Documents" model="Model" />
+            }
+        </section>
+        @if (actor.IsStaff && Model.CurrentStatus == ApplicationStatus.Submitted)
+        {
+            <partial name="_Process" model="Model" />
+        }
+    </div>
+    <aside class="card timeline">
+        <h3>История статусов</h3>
+        @foreach (var entry in events)
+        {
+            <article>
+                <strong>@entry.Status.Label()</strong>
+                <small>@entry.ChangedAt.ToString("dd.MM.yyyy HH:mm") · @(entry.InitiatorType switch { "applicant" => "Заявитель", "employee" => "Сотрудник", _ => "Система" })</small>
+                <p>@entry.Comment</p>
+            </article>
+        }
+    </aside>
+</div>
