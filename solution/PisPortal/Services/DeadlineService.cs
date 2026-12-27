@@ -5,7 +5,8 @@ namespace PisPortal.Services;
 // Обе территории обслуживания в справочнике работают по времени Екатеринбурга.
 public static class PortalClock
 {
-    public static DateTime Now => DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(5)).DateTime;
+    public static int UtcOffsetHours { get; } = PortalRules.Current.UtcOffsetHours;
+    public static DateTime Now => DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(UtcOffsetHours)).DateTime;
     public static DateOnly Today => DateOnly.FromDateTime(Now);
 }
 
@@ -16,7 +17,7 @@ public record DeadlineInfo(string? ApplicableItem, string? Alternative, DateOnly
         (Overdue ? " Срок пропущен, заявление принято." : "");
 }
 
-public class DeadlineService
+public class DeadlineService(PortalRules rules)
 {
     public DeadlineInfo DetermineApplicableItem(DateOnly entryDate, EntryPurpose purpose,
         int stayDurationDays, DateOnly? workAuthorizationApplicationDate, DateOnly submittedOn)
@@ -24,13 +25,13 @@ public class DeadlineService
         if (purpose == EntryPurpose.Work && workAuthorizationApplicationDate is DateOnly date)
             return new("3.1", "Обращение за патентом или разрешением на работу", date, submittedOn > date);
 
-        if (purpose == EntryPurpose.Other && stayDurationDays <= 90)
+        if (purpose == EntryPurpose.Other && stayDurationDays <= rules.OtherStayThresholdDays)
             return new(null, null, null, false);
 
         var work = purpose == EntryPurpose.Work;
-        var due = entryDate.AddDays(work ? 30 : 90);
-        return new(work ? "3.1" : "3.2", work ? "30 дней со дня въезда" : "90 дней со дня въезда",
-            due, submittedOn > due);
+        var days = work ? rules.WorkDeadlineDays : rules.OtherDeadlineDays;
+        var due = entryDate.AddDays(days);
+        return new(work ? "3.1" : "3.2", $"Срок в днях со дня въезда — {days}", due, submittedOn > due);
     }
 
     public DeadlineInfo ForApplication(Application application, DateOnly submittedOn) =>

@@ -6,7 +6,7 @@ namespace PisPortal.Tests;
 
 public class RoadmapTests
 {
-    private readonly DeadlineService deadlines = new();
+    private readonly DeadlineService deadlines = new(PortalRules.Current);
     private static readonly DateOnly Entry = new(2026, 12, 15);
 
     [Theory]
@@ -67,9 +67,36 @@ public class RoadmapTests
     [InlineData("Армения")]
     public void InsuranceRequiresEligibleCitizenshipAndNoExistingPolicy(string country)
     {
-        var validator = new ApplicationValidator();
+        var validator = new ApplicationValidator(PortalRules.Current);
         Assert.True(validator.IsInsuranceApplicable(country, false));
         Assert.False(validator.IsInsuranceApplicable(country, true));
         Assert.False(validator.IsInsuranceApplicable("Китай", false));
+    }
+
+    [Fact]
+    public void AllConfigurableRulesAffectTheActualDecision()
+    {
+        var rules = PortalRules.Current with
+        {
+            WorkDeadlineDays = 6, OtherStayThresholdDays = 12, OtherDeadlineDays = 8,
+            EligibleCountries = ["Китай"], MedicalRequiredAtSubmission = ["Паспорт"]
+        };
+        var calculator = new DeadlineService(rules);
+        Assert.Equal(Entry.AddDays(6), calculator.DetermineApplicableItem(Entry, EntryPurpose.Work, 20, null, Entry).DueDate);
+        Assert.Null(calculator.DetermineApplicableItem(Entry, EntryPurpose.Other, 12, null, Entry).DueDate);
+        Assert.Equal(Entry.AddDays(8), calculator.DetermineApplicableItem(Entry, EntryPurpose.Other, 13, null, Entry).DueDate);
+        var validator = new ApplicationValidator(rules);
+        Assert.True(validator.IsInsuranceApplicable("Китай", false));
+        Assert.False(validator.IsInsuranceApplicable("Казахстан", false));
+        var form = new ApplicationForm
+        {
+            AppType = ServiceType.Medical, OrgId = 1, SubmissionKey = Guid.NewGuid(),
+            EntryPurpose = EntryPurpose.Other, EntryDate = Entry, StayDurationDays = 20
+        };
+        var user = new User { FullName = "Тест", Citizenship = "Китай", Phone = "+79991231234" };
+        var now = Entry.ToDateTime(new TimeOnly(12, 0));
+        Assert.Contains("Паспорт", Assert.Single(validator.Validate(form, user, now).Errors));
+        form.Documents.Add(new Attachment("Паспорт", "scan.pdf", "%PDF-1.7"u8.ToArray()));
+        Assert.Empty(validator.Validate(form, user, now).Errors);
     }
 }

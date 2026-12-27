@@ -1,61 +1,41 @@
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.Sqlite;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
+using PisPortal.Controllers;
 using PisPortal.Data;
-using PisPortal.Services;
 using PisPortal.Repositories;
+using PisPortal.Services;
+using PisPortal.Views;
 
-var builder = WebApplication.CreateBuilder(args);
-var dataDirectory = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
-Directory.CreateDirectory(dataDirectory);
-var connection = new SqliteConnectionStringBuilder
+Console.InputEncoding = Encoding.UTF8;
+Console.OutputEncoding = new UTF8Encoding(false);
+try
 {
-    DataSource = builder.Configuration["PortalDatabase"] ?? Path.Combine(dataDirectory, "portal.db"),
-    ForeignKeys = true
-};
-
-builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection.ToString()));
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
+    var rules = PortalRules.Current;
+    var path = Environment.GetEnvironmentVariable("PortalDatabase");
+    if (string.IsNullOrWhiteSpace(path))
     {
-        options.LoginPath = "/login";
-        options.AccessDeniedPath = "/denied";
-        options.Cookie.Name = "PisPortal.Auth";
-        options.Cookie.SameSite = SameSiteMode.Lax;
-        options.ExpireTimeSpan = TimeSpan.FromHours(2);
-    });
-builder.Services.AddControllersWithViews(options =>
-{
-    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
-    options.Filters.Add(new ResponseCacheAttribute { NoStore = true, Location = ResponseCacheLocation.None });
-});
-builder.Services.AddScoped<IUserRepository, UserRepository>();
-builder.Services.AddScoped<IOrganizationRepository, OrganizationRepository>();
-builder.Services.AddScoped<IApplicationRepository, ApplicationRepository>();
-builder.Services.AddScoped<IDocumentRepository, DocumentRepository>();
-builder.Services.AddScoped<AuthService>();
-builder.Services.AddScoped<ApplicationService>();
-builder.Services.AddScoped<ApplicationValidator>();
-builder.Services.AddScoped<StatusHistoryService>();
-builder.Services.AddSingleton<DeadlineService>();
-
-var app = builder.Build();
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // При dotnet run и запуске exe из bin используем существующую базу проекта.
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "PisPortal.csproj")))
+            root = root.Parent;
+        path = Path.Combine(root?.FullName ?? AppContext.BaseDirectory, "App_Data", "portal.db");
+    }
+    path = Path.GetFullPath(path);
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    using var db = PortalContextFactory.Open(path);
     db.Database.Migrate();
-    DatabaseSeeder.Seed(db);
+
+    var auth = new AuthService(new UserRepository(db));
+    var service = new ApplicationService(db, new ApplicationRepository(db), new OrganizationRepository(db),
+        new DocumentRepository(db), new ApplicationValidator(rules), new DeadlineService(rules),
+        new StatusHistoryService(), rules);
+    var controller = new ApplicationController(db, auth, service);
+    new ApplicationView(controller, rules, new Terminal(Console.In, Console.Out)).Run();
+    return 0;
 }
-app.UseExceptionHandler(error => error.Run(async context =>
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+    or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
 {
-    context.Response.StatusCode = 500;
-    context.Response.ContentType = "text/plain; charset=utf-8";
-    await context.Response.WriteAsync("Не удалось выполнить операцию. Обновите страницу и повторите попытку.");
-}));
-app.UseStaticFiles();
-app.UseRouting();
-app.UseAuthentication();
-app.UseAuthorization();
-app.MapControllers();
-app.Run();
+    Console.Error.WriteLine($"Не удалось открыть портал. {error.Message}");
+    return 1;
+}

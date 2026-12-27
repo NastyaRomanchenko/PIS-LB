@@ -8,8 +8,12 @@ public class UserRepository(AppDbContext db) : IUserRepository
 {
     public User? FindByPhone(string phone) => db.Users.SingleOrDefault(u => u.Phone == phone);
 
-    public User? FindById(int id) => db.Users.Include(u => u.Employments)
-        .ThenInclude(e => e.Organization).SingleOrDefault(u => u.Id == id);
+    public User? FindById(int id) => db.Users.AsNoTracking().Include(u => u.Employments)
+        .SingleOrDefault(u => u.Id == id);
+
+    public List<Employee> FindActiveEmployments(int userId) =>
+        db.Employees.AsNoTracking().Include(e => e.Organization)
+            .Where(e => e.UserId == userId && e.IsActive).OrderBy(e => e.Id).ToList();
 
     public User Save(User user)
     {
@@ -22,6 +26,9 @@ public class UserRepository(AppDbContext db) : IUserRepository
 public class OrganizationRepository(AppDbContext db) : IOrganizationRepository
 {
     public Organization? FindById(int id) => db.Organizations.Find(id);
+
+    public List<string> ServiceAreas(ServiceType type) => db.Organizations
+        .Where(o => o.OrgType == type).Select(o => o.ServiceArea).Distinct().OrderBy(area => area).ToList();
 
     public List<Organization> FindAvailable(ServiceType type, string? place = null) =>
         db.Organizations.Where(o => o.OrgType == type && (place == null || o.ServiceArea == place))
@@ -58,23 +65,24 @@ public class ApplicationRepository(AppDbContext db) : IApplicationRepository
 
 public class DocumentRepository(AppDbContext db) : IDocumentRepository
 {
-    public void SaveAll(Application application, List<IFormFile> files, int? requestId, DateTime now)
+    public List<Document> SaveAll(Application application, List<Attachment> files, int? requestId, DateTime now)
     {
+        var saved = new List<Document>();
         foreach (var file in files)
         {
             var document = new Document
             {
                 ApplicationId = application.Id, UploadedBy = application.UserId, RequestId = requestId,
-                FileName = Path.GetFileName(file.FileName), DocType = Path.GetExtension(file.FileName).ToLowerInvariant(),
+                FileName = Path.GetFileName(file.FileName), DocType = file.DocType,
                 UploadedAt = now
             };
             db.Documents.Add(document);
             db.SaveChanges();
-            using var stream = new MemoryStream();
-            file.CopyTo(stream);
-            db.Contents.Add(new DocumentContent { DocumentId = document.Id, Bytes = stream.ToArray() });
+            saved.Add(document);
+            db.Contents.Add(new DocumentContent { DocumentId = document.Id, Bytes = file.Bytes });
         }
         db.SaveChanges();
+        return saved;
     }
 
     public byte[] Read(Document document) =>

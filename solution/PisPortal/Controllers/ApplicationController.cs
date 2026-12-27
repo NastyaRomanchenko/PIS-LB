@@ -1,109 +1,89 @@
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
+using System.Net;
+using System.Net.Http.Json;
+using PisPortal.Data;
 using PisPortal.Models;
-using PisPortal.Repositories;
 using PisPortal.Services;
 
 namespace PisPortal.Controllers;
 
-[Authorize]
-public class ApplicationController(ApplicationService service, AuthService auth, IDocumentRepository documents)
-    : Controller
+public sealed class ApplicationController(AppDbContext db, AuthService auth, ApplicationService service)
 {
-    private Actor Current => (Actor)ViewData["Actor"]!;
+    private int? userId;
+    private int? employmentId;
 
-    public override void OnActionExecuting(ActionExecutingContext context)
+    public User Login(string phone, string code) => StartSession(auth.Login(phone, code));
+
+    public User Register(string phone, string code, string name, string country) =>
+        StartSession(auth.Register(phone, code, name, country));
+
+    private User StartSession(User user)
     {
-        try
+        userId = user.Id;
+        employmentId = null;
+        return user;
+    }
+
+    public void Logout()
+    {
+        userId = employmentId = null;
+        db.ChangeTracker.Clear();
+    }
+
+    private int UserId => userId ?? throw new PortalError("Требуется вход.", 401);
+    public List<Employee> FindActiveEmployments() => auth.FindActiveEmployments(UserId);
+
+    public Actor SelectEmployment(int? id)
+    {
+        var actor = auth.Current(UserId, id);
+        employmentId = actor.Employee?.Id;
+        return actor;
+    }
+
+    // Консоль работает дольше одного действия. Каждая команда перечитывает
+    // состояние, включая назначение сотрудника и изменения из другой сессии.
+    public Actor Current()
+    {
+        db.ChangeTracker.Clear();
+        return auth.Current(UserId, employmentId);
+    }
+
+    public List<string> ListServiceAreas() => service.ListServiceAreas(Current());
+    public List<Organization> ListOrganizations(ServiceType type, string? place) =>
+        service.ListOrganizations(Current(), type, place);
+    public ApplicationList ListApplications(ApplicationStatus? status) => service.ListApplications(Current(), status);
+    public Application GetApplication(int id) => service.GetApplication(Current(), id);
+    public IReadOnlyList<StatusHistoryEntry> GetHistory(int id) => service.GetHistory(Current(), id);
+    public byte[] ReadDocument(int id, string fileUrl) => service.ReadDocument(Current(), id, fileUrl);
+
+    // Контракт lab04. Представление передаёт сообщение напрямую, без сокетов и сервера.
+    public HttpResponseMessage SubmitApplication(HttpRequestMessage request)
+    {
+        if (request.RequestUri?.OriginalString != "/applications")
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (request.Method != HttpMethod.Post)
+            return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
+        if (request.Content is not JsonContent { Value: ApplicationForm form })
+            return new HttpResponseMessage(HttpStatusCode.BadRequest);
+
+        var result = service.CreateApplication(Current(), form);
+        var response = new HttpResponseMessage((HttpStatusCode)result.Status)
         {
-            ViewData["Actor"] = auth.Current(User);
-        }
-        catch (PortalError error)
-        {
-            context.Result = StatusCode(error.Status, error.Message);
-        }
+            Content = JsonContent.Create(result)
+        };
+        if (response.IsSuccessStatusCode)
+            response.Headers.Location = new Uri($"/applications/{result.AppId}", UriKind.Relative);
+        return response;
     }
 
-    public override void OnActionExecuted(ActionExecutedContext context)
-    {
-        if (context.Exception is PortalError error)
-        {
-            context.ExceptionHandled = true;
-            context.Result = new ObjectResult(new { error = error.Message, errors = error.Errors })
-            {
-                StatusCode = error.Status
-            };
-        }
-    }
+    public void RequestCorrection(int id, int eventId, string reason, string? docType) =>
+        service.RequestCorrection(Current(), id, eventId, reason, docType);
 
-    [HttpGet("/")]
-    public IActionResult Index() => View(service.ListApplications(Current, null));
+    public void SubmitCorrection(int id, int requestId, ApplicationForm form) =>
+        service.SubmitCorrection(Current(), id, requestId, form);
 
-    [HttpGet("/applications")]
-    public IActionResult List(ApplicationStatus? status) => View(service.ListApplications(Current, status));
+    public void PublishMedicalResult(int id, int eventId, MedicalForm form) =>
+        service.PublishMedicalResult(Current(), id, eventId, form);
 
-    [HttpGet("/applications/{id:int}")]
-    public IActionResult Details(int id) => View(service.GetApplication(Current, id));
-
-    [HttpGet("/applications/new/{type}")]
-    public IActionResult Create(ServiceType type) => View("Form", service.Form(Current, type));
-
-    [HttpGet("/applications/{id:int}/edit")]
-    public IActionResult Edit(int id) => View("Form", service.Form(Current, ServiceType.Medical, id));
-
-    [HttpPost("/applications")]
-    [RequestSizeLimit(17_000_000)]
-    public IActionResult SubmitApplication([FromForm] ApplicationForm form)
-    {
-        RequireValidInput();
-        var result = service.CreateApplication(Current, form);
-        return Created($"/applications/{result.AppId}", result);
-    }
-
-    [HttpPost("/applications/{id:int}/corrections/{requestId:int}")]
-    [RequestSizeLimit(17_000_000)]
-    public IActionResult SubmitCorrection(int id, int requestId, [FromForm] ApplicationForm form)
-    {
-        RequireValidInput();
-        service.SubmitCorrection(Current, id, requestId, form);
-        return Ok(new { appId = id });
-    }
-
-    [HttpPost("/applications/{id:int}/request")]
-    public IActionResult RequestCorrection(int id, int eventId, string? reason)
-    {
-        RequireValidInput();
-        service.RequestCorrection(Current, id, eventId, reason);
-        return Ok(new { appId = id });
-    }
-
-    [HttpPost("/applications/{id:int}/medical")]
-    public IActionResult PublishMedicalResult(int id, int eventId, [FromForm] MedicalForm form)
-    {
-        RequireValidInput();
-        service.PublishMedicalResult(Current, id, eventId, form);
-        return Ok(new { appId = id });
-    }
-
-    [HttpPost("/applications/{id:int}/policy")]
-    public IActionResult IssuePolicy(int id, int eventId, [FromForm] PolicyForm form)
-    {
-        RequireValidInput();
-        service.IssuePolicy(Current, id, eventId, form);
-        return Ok(new { appId = id });
-    }
-
-    [HttpGet("/applications/{id:int}/documents/{documentId:int}")]
-    public IActionResult Download(int id, int documentId)
-    {
-        var document = service.GetApplication(Current, id).Documents.SingleOrDefault(d => d.Id == documentId);
-        if (document == null) return NotFound();
-        return File(documents.Read(document), "application/octet-stream", document.FileName);
-    }
-
-    private void RequireValidInput()
-    {
-        if (!ModelState.IsValid) throw new PortalError("Проверьте формат полей и даты в форме.");
-    }
+    public void IssuePolicy(int id, int eventId, PolicyForm form) =>
+        service.IssuePolicy(Current(), id, eventId, form);
 }

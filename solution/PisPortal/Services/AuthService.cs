@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using PisPortal.Models;
@@ -60,14 +59,21 @@ public class AuthService(IUserRepository users)
         }
     }
 
-    public Actor Current(ClaimsPrincipal principal)
+    public List<Employee> FindActiveEmployments(int userId) => users.FindActiveEmployments(userId);
+
+    public Actor Current(int userId, int? employmentId = null)
     {
-        if (!int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ||
-            users.FindById(id) is not User user)
-            throw new PortalError("Войдите в систему заново.", 401);
-        var employee = user.Employments.FirstOrDefault(e => e.IsActive);
-        if (employee == null && user.Employments.Count != 0)
+        var user = users.FindById(userId) ?? throw new PortalError("Войдите в систему заново.", 401);
+        var active = FindActiveEmployments(userId);
+        if (employmentId.HasValue)
+        {
+            var selected = active.SingleOrDefault(e => e.Id == employmentId)
+                ?? throw new PortalError("Это место работы недоступно.", 403);
+            return new Actor(user, selected);
+        }
+        if (active.Count > 1) throw new PortalError("Выберите место работы.", 403);
+        if (active.Count == 0 && user.Employments.Count != 0)
             throw new PortalError("Учётная запись сотрудника отключена.", 403);
-        return new Actor(user, employee);
+        return new Actor(user, active.SingleOrDefault());
     }
 }

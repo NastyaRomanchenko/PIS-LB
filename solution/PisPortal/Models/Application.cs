@@ -84,6 +84,7 @@ public class RequestForDocs
     public int EmployeeId { get; set; }
     public required string Reason { get; set; }
     public DateTime CreatedAt { get; set; }
+    public string? RequiredDocType { get; set; }
     public bool IsResolved { get; private set; }
     public void Resolve() => IsResolved = true;
 }
@@ -97,7 +98,8 @@ public class Document
     public required string FileName { get; set; }
     public required string DocType { get; set; }
     public DateTime UploadedAt { get; set; }
-    public string FileUrl => $"/applications/{ApplicationId}/documents/{Id}";
+    public string FileUrl => $"sqlite:Contents/{Id}";
+    public string FileFormat => Path.GetExtension(FileName).TrimStart('.').ToUpperInvariant();
 }
 
 public class DocumentContent

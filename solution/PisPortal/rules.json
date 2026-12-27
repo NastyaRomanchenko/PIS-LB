@@ -1,0 +1,15 @@
+{
+  "WorkDeadlineDays": 30,
+  "OtherStayThresholdDays": 90,
+  "OtherDeadlineDays": 90,
+  "EligibleCountries": [
+    "Азербайджан", "Таджикистан", "Узбекистан", "Молдова",
+    "Украина", "Киргизия", "Казахстан", "Армения"
+  ],
+  "DocumentTypes": ["Паспорт", "Миграционная карта", "Справка", "Другой документ"],
+  "MedicalRequiredAtSubmission": [],
+  "InsuranceRequiredAtSubmission": [],
+  "MaxFiles": 3,
+  "MaxFileMiB": 5,
+  "UtcOffsetHours": 5
+}

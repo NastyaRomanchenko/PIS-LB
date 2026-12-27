@@ -8,11 +8,20 @@ namespace PisPortal.Services;
 public class ApplicationService(
     AppDbContext db, IApplicationRepository applications, IOrganizationRepository organizations,
     IDocumentRepository documents, ApplicationValidator validator, DeadlineService deadlines,
-    StatusHistoryService history)
+    StatusHistoryService history, PortalRules rules)
 {
-    private IQueryable<Application> Visible(Actor actor) => actor.Employee is Employee employee
-        ? applications.FindByOrganization(employee.OrganizationId).Where(a => a.AppType == employee.Organization.OrgType)
-        : applications.FindByApplicant(actor.User.Id);
+    private IQueryable<Application> Visible(Actor actor)
+    {
+        if (actor.Employee is not Employee employee)
+            return applications.FindByApplicant(actor.User.Id);
+
+        // Проверяем активное назначение и при чтении, и внутри транзакции обработки.
+        if (!db.Employees.Any(e => e.Id == employee.Id && e.UserId == actor.User.Id && e.IsActive &&
+            e.OrganizationId == employee.OrganizationId && e.Organization.OrgType == employee.Organization.OrgType))
+            throw new PortalError("Выбранное место работы недоступно.", 403);
+        return applications.FindByOrganization(employee.OrganizationId)
+            .Where(a => a.AppType == employee.Organization.OrgType);
+    }
 
     public ApplicationList ListApplications(Actor actor, ApplicationStatus? status)
     {
@@ -25,17 +34,28 @@ public class ApplicationService(
     public Application GetApplication(Actor actor, int id) =>
         applications.FindById(Visible(actor), id) ?? throw new PortalError("Заявление не найдено.", 404);
 
-    public ApplicationView Form(Actor actor, ServiceType type, int? id = null)
+    public List<string> ListServiceAreas(Actor actor)
     {
         RequireApplicant(actor);
-        if (!Enum.IsDefined(type)) throw new PortalError("Услуга не найдена.", 404);
-        var original = id.HasValue ? GetApplication(actor, id.Value) : null;
-        if (original != null && original.CurrentStatus != ApplicationStatus.NeedsCorrection)
-            throw new PortalError("Для этого заявления нет запроса на доработку.", 409);
-        var form = original == null
-            ? new ApplicationForm { AppType = type, SubmissionKey = Guid.NewGuid() }
-            : ApplicationForm.From(original);
-        return new(form, organizations.FindAvailable(form.AppType), original);
+        return organizations.ServiceAreas(ServiceType.Insurance);
+    }
+
+    public List<Organization> ListOrganizations(Actor actor, ServiceType type, string? place)
+    {
+        RequireApplicant(actor);
+        if (type == ServiceType.Insurance && string.IsNullOrWhiteSpace(place))
+            throw new PortalError("Сначала выберите место пребывания.");
+        return organizations.FindAvailable(type, place);
+    }
+
+    public IReadOnlyList<StatusHistoryEntry> GetHistory(Actor actor, int id) =>
+        StatusHistoryService.ListByApplication(GetApplication(actor, id)).ToList();
+
+    public byte[] ReadDocument(Actor actor, int id, string fileUrl)
+    {
+        var document = GetApplication(actor, id).Documents.SingleOrDefault(d => d.FileUrl == fileUrl)
+            ?? throw new PortalError("Документ не найден.", 404);
+        return documents.Read(document);
     }
 
     private static void RequireApplicant(Actor actor)
@@ -54,12 +74,6 @@ public class ApplicationService(
             throw new PortalError("Выбранный страховщик не обслуживает этот город.", 422);
     }
 
-    private void ValidateForm(ApplicationForm form, User user, DateTime now)
-    {
-        var errors = validator.Validate(form, user, now);
-        if (errors.Count > 0) throw new PortalError(errors);
-    }
-
     private void CheckExistingPolicy(Application application, DateTime now)
     {
         if (application.AppType == ServiceType.Insurance &&
@@ -69,9 +83,25 @@ public class ApplicationService(
 
     public CreationResult CreateApplication(Actor actor, ApplicationForm form)
     {
+        try
+        {
+            return CreateValidated(actor, form);
+        }
+        catch (PortalError error) when (error.Status == 422)
+        {
+            return CreationResult.RejectedOrgType(form.OrgId, form.AppType, error.Message);
+        }
+        catch (PortalError error)
+        {
+            return CreationResult.Rejected(error.Errors, error.Status);
+        }
+    }
+
+    private CreationResult CreateValidated(Actor actor, ApplicationForm form)
+    {
         RequireApplicant(actor);
         var now = PortalClock.Now;
-        ValidateForm(form, actor.User, now);
+        validator.Validate(form, actor.User, now).RequireValid();
         var application = new Application
         {
             UserId = actor.User.Id, AppType = form.AppType, OrganizationId = form.OrgId,
@@ -89,7 +119,7 @@ public class ApplicationService(
         history.Record(application, actor, deadline?.Summary ?? "Заявление передано страховщику.", now);
         applications.Save(application);
         transaction.Commit();
-        return new(application.Id, deadline);
+        return CreationResult.Created(application.Id, deadline);
     }
 
     private DeadlineInfo? MedicalDeadline(Application application, DateTime now) =>
@@ -101,12 +131,14 @@ public class ApplicationService(
         RequireApplicant(actor);
         using var transaction = db.Database.BeginTransaction();
         var application = GetApplication(actor, id);
+        if (!application.BelongsTo(actor.User.Id))
+            throw new PortalError("Заявление недоступно.", 403);
         var request = application.Requests.SingleOrDefault(r => r.Id == requestId && !r.IsResolved);
         if (request == null || application.CurrentStatus != ApplicationStatus.NeedsCorrection)
             throw new PortalError("Запрос закрыт или относится к другой заявке.", 409);
         var now = PortalClock.Now;
-        ValidateForm(form, actor.User, now);
-        validator.ValidateCorrection(application, form);
+        validator.Validate(form, actor.User, now, request).RequireValid();
+        validator.ValidateCorrection(application, form).RequireValid();
         CheckOrganization(form);
         CheckExistingPolicy(application, now);
         form.CopyTo(application);
@@ -137,16 +169,20 @@ public class ApplicationService(
         transaction.Commit();
     }
 
-    public void RequestCorrection(Actor actor, int id, int eventId, string? reason) =>
+    public void RequestCorrection(Actor actor, int id, int eventId, string? reason,
+        string? requiredDocType = null) =>
         Process(actor, id, eventId, (application, employee, now) =>
         {
             if (string.IsNullOrWhiteSpace(reason) || reason.Length > 1000)
                 throw new PortalError("Укажите причину доработки длиной до 1000 символов.");
+            if (requiredDocType != null && !rules.DocumentTypes.Contains(requiredDocType))
+                throw new PortalError("Неизвестный вид документа.");
             application.RequestCorrection(new RequestForDocs
             {
-                ApplicationId = id, EmployeeId = employee.Id, CreatedAt = now, Reason = reason.Trim()
+                ApplicationId = id, EmployeeId = employee.Id, CreatedAt = now,
+                Reason = reason.Trim(), RequiredDocType = requiredDocType
             });
-            return reason.Trim();
+            return requiredDocType == null ? reason.Trim() : $"{reason.Trim()} Требуется документ «{requiredDocType}».";
         });
 
     public void PublishMedicalResult(Actor actor, int id, int eventId, MedicalForm form) =>

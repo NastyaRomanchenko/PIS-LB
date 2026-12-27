@@ -2,18 +2,12 @@ using PisPortal.Models;
 
 namespace PisPortal.Services;
 
-public class ApplicationValidator
+public class ApplicationValidator(PortalRules rules)
 {
-    public static readonly string[] EligibleCountries =
-    [
-        "Азербайджан", "Таджикистан", "Узбекистан", "Молдова",
-        "Украина", "Киргизия", "Казахстан", "Армения"
-    ];
-
     public bool IsInsuranceApplicable(string citizenship, bool hasExistingPolicy) =>
-        !hasExistingPolicy && EligibleCountries.Contains(citizenship, StringComparer.OrdinalIgnoreCase);
+        !hasExistingPolicy && rules.EligibleCountries.Contains(citizenship, StringComparer.OrdinalIgnoreCase);
 
-    public List<string> Validate(ApplicationForm form, User user, DateTime now)
+    public ValidationResult Validate(ApplicationForm form, User user, DateTime now, RequestForDocs? request = null)
     {
         var errors = new List<string>();
         if (form.SubmissionKey == Guid.Empty || !Enum.IsDefined(form.AppType))
@@ -42,44 +36,55 @@ public class ApplicationValidator
             if (!form.PlannedWorkStartAt.HasValue || form.PlannedWorkStartAt <= now)
                 errors.Add("Укажите будущие дату и время начала работы. Полис нужно оформить до этого момента.");
         }
-        if (form.Documents.Count > 3) errors.Add("Можно добавить до трёх файлов за одну отправку.");
-        foreach (var file in form.Documents.Take(3))
+        var required = request == null
+            ? rules.RequiredAtSubmission(form.AppType)
+            : request.RequiredDocType is string type ? [type] : Array.Empty<string>();
+        foreach (var kind in required)
+        {
+            if (!form.Documents.Any(d => d.DocType == kind))
+                errors.Add($"Отсутствует обязательный документ «{kind}».");
+        }
+        if (form.Documents.Count > rules.MaxFiles)
+            errors.Add($"Максимум файлов за одну отправку — {rules.MaxFiles}.");
+        foreach (var file in form.Documents.Take(rules.MaxFiles))
         {
             if (ValidateDocument(file) is string error)
                 errors.Add($"«{Path.GetFileName(file.FileName)}» — {error}");
         }
-        return errors;
+        return new ValidationResult(errors);
     }
 
-    private static string? ValidateDocument(IFormFile file)
+    private string? ValidateDocument(Attachment file)
     {
-        if (file.Length is 0 or > 5242880 || Path.GetFileName(file.FileName).Length > 180)
-            return "добавьте непустой файл до 5 МБ с именем до 180 символов.";
-        using var stream = file.OpenReadStream();
-        Span<byte> header = stackalloc byte[8];
-        var bytes = header[..stream.ReadAtLeast(header, 8, throwOnEndOfStream: false)];
+        if (!rules.DocumentTypes.Contains(file.DocType))
+            return "выберите вид документа из списка.";
+        if (file.Bytes.Length == 0 || file.Bytes.Length > rules.MaxFileBytes ||
+            Path.GetFileName(file.FileName).Length is 0 or > 180)
+            return $"добавьте непустой файл до {rules.MaxFileMiB} МБ с именем до 180 символов.";
+        ReadOnlySpan<byte> bytes = file.Bytes;
         var valid = Path.GetExtension(file.FileName).ToLowerInvariant() switch
         {
             ".pdf" => bytes.StartsWith("%PDF-"u8),
             ".jpg" or ".jpeg" => bytes.StartsWith((ReadOnlySpan<byte>)[0xff, 0xd8, 0xff]),
-            ".png" => bytes.SequenceEqual((ReadOnlySpan<byte>)[137, 80, 78, 71, 13, 10, 26, 10]),
+            ".png" => bytes.StartsWith((ReadOnlySpan<byte>)[137, 80, 78, 71, 13, 10, 26, 10]),
             _ => false
         };
         return valid ? null : "проверьте формат вложения. Поддерживаются PDF, JPG и PNG.";
     }
 
-    public void ValidateCorrection(Application application, ApplicationForm form)
+    public ValidationResult ValidateCorrection(Application application, ApplicationForm form)
     {
         var old = ApplicationForm.From(application);
         if (form.AppType != application.AppType || form.OrgId != application.OrganizationId ||
             form.SubmissionKey != application.SubmissionKey)
-            throw new PortalError("Услугу и организацию менять при доработке нельзя.");
+            return new(["Услугу и организацию менять при доработке нельзя."]);
         var changed = form.AppType == ServiceType.Medical
             ? old.EntryDate != form.EntryDate || old.EntryPurpose != form.EntryPurpose ||
               old.StayDurationDays != form.StayDurationDays ||
               old.WorkAuthorizationApplicationDate != form.WorkAuthorizationApplicationDate
             : old.PlannedWorkStartAt != form.PlannedWorkStartAt || old.PlaceOfStay != form.PlaceOfStay;
         if (!changed && form.Documents.Count == 0)
-            throw new PortalError("Исправьте данные или приложите запрошенные документы.");
+            return new(["Исправьте данные или приложите запрошенные документы."]);
+        return new([]);
     }
 }

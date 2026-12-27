@@ -5,9 +5,6 @@ public static class Display
     public static string Title(this ServiceType type) => type == ServiceType.Medical
         ? "Медицинское освидетельствование" : "Медицинское страхование";
 
-    public static string Icon(this ServiceType type) =>
-        type == ServiceType.Medical ? "heart-pulse" : "shield-check";
-
     public static string Label(this ApplicationStatus status) => status switch
     {
         ApplicationStatus.Submitted => "Подано",

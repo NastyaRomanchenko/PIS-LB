@@ -14,7 +14,7 @@ public class ApplicationForm
     public string? PlaceOfStay { get; set; }
     public bool? HasExistingPolicy { get; set; }
     public DateTime? PlannedWorkStartAt { get; set; }
-    public List<IFormFile> Documents { get; set; } = [];
+    public List<Attachment> Documents { get; set; } = [];
 
     public static ApplicationForm From(Application a) => new()
     {
@@ -58,6 +58,23 @@ public class PolicyForm
     public DateOnly? ValidTo { get; set; }
 }
 
-public record ApplicationView(ApplicationForm Form, List<Organization> Offices, Application? Original);
-public record CreationResult(int AppId, DeadlineInfo? Deadline);
+public record Attachment(string DocType, string FileName, byte[] Bytes);
+
+public record ValidationResult(IReadOnlyList<string> Errors)
+{
+    public void RequireValid()
+    {
+        if (Errors.Count > 0) throw new PortalError(Errors);
+    }
+}
+
+public record CreationResult(int AppId, DeadlineInfo? Deadline, int Status, IReadOnlyList<string> Errors)
+{
+    public static CreationResult Created(int id, DeadlineInfo? deadline) => new(id, deadline, 201, []);
+    public static CreationResult Rejected(IReadOnlyList<string> errors, int status = 400) =>
+        new(0, null, status, errors);
+    public static CreationResult RejectedOrgType(int orgId, ServiceType type, string reason) =>
+        Rejected([$"Организация № {orgId} недоступна для услуги «{type.Title()}». {reason}"], 422);
+}
+
 public record ApplicationList(List<Application> Items, ApplicationStatus? Filter);
