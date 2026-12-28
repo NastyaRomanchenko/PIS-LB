@@ -295,6 +295,79 @@ public sealed class PortalTests : IDisposable
     }
 
     [Fact]
+    public void InsuranceCorrectionKeepsCurrentCityOnEnter()
+    {
+        var app = RequestInsuranceCorrection();
+        var start = PortalClock.Today.AddDays(4).ToDateTime(new TimeOnly(9, 0));
+        var screen = RunCorrection(app.Id, "", "", $"{start:dd.MM.yyyy HH:mm}", "0", "1");
+
+        Assert.Contains("Место пребывания [1]", screen);
+        var saved = Load(app.Id);
+        Assert.Equal("Екатеринбург", saved.PlaceOfStay);
+        Assert.Equal(app.OrganizationId, saved.OrganizationId);
+        Assert.Equal(start, saved.PlannedWorkStartAt);
+        Assert.Equal(ApplicationStatus.Submitted, saved.CurrentStatus);
+    }
+
+    [Fact]
+    public void ApplicantCanCorrectAnIncorrectStoredCityWithoutChangingInsurer()
+    {
+        var app = RequestInsuranceCorrection();
+        // Имитируем ошибку в старой анкете. При обычной подаче такой город отклоняется.
+        app.PlaceOfStay = "Челябинск";
+        db.SaveChanges();
+        var screen = RunCorrection(app.Id, "1", "", "", "0", "1");
+
+        Assert.Contains("Место пребывания [2]", screen);
+        var saved = Load(app.Id);
+        Assert.Equal("Екатеринбург", saved.PlaceOfStay);
+        Assert.Equal(app.OrganizationId, saved.OrganizationId);
+        Assert.Equal(app.PlannedWorkStartAt, saved.PlannedWorkStartAt);
+        Assert.True(saved.Requests.Single().IsResolved);
+        Assert.Equal(ApplicationStatus.Submitted, saved.CurrentStatus);
+        Assert.Equal(3, saved.History.Count);
+    }
+
+    [Fact]
+    public void UnservedCityIsRejectedBeforeOtherQuestionsAndAgainOnDirectSubmission()
+    {
+        var app = RequestInsuranceCorrection();
+        var screen = RunCorrection(app.Id, "2");
+        Assert.Contains("СК «Гарант» не обслуживает город Челябинск", screen);
+        Assert.Contains("Подайте новое заявление", screen);
+        Assert.DoesNotContain("Есть действующий полис", screen);
+
+        var form = ApplicationForm.From(app);
+        form.PlaceOfStay = "Челябинск";
+        ExpectError(422, () => service.SubmitCorrection(applicant, app.Id, app.Requests.Single().Id, form));
+        var saved = Load(app.Id);
+        Assert.Equal("Екатеринбург", saved.PlaceOfStay);
+        Assert.Equal(app.OrganizationId, saved.OrganizationId);
+        Assert.Equal(ApplicationStatus.NeedsCorrection, saved.CurrentStatus);
+        Assert.False(saved.Requests.Single().IsResolved);
+        Assert.Equal(2, saved.History.Count);
+    }
+
+    private Application RequestInsuranceCorrection()
+    {
+        var form = Insurance();
+        form.PlannedWorkStartAt = PortalClock.Today.AddDays(3).ToDateTime(new TimeOnly(9, 0));
+        var id = service.CreateApplication(applicant, form).AppId;
+        service.RequestCorrection(insurer, id, Load(id).History.Single().Id, "Уточните место пребывания.");
+        return Load(id);
+    }
+
+    private string RunCorrection(int id, params string[] answers)
+    {
+        string[] input = ["1", applicant.User.Phone, "123456", "3", "3", id.ToString(), "1", .. answers, "0", "0"];
+        var output = new StringWriter();
+        var terminal = new Terminal(new StringReader(string.Join(Environment.NewLine, input)), output);
+        var controller = new ApplicationController(db, auth, service);
+        new ApplicationView(controller, PortalRules.Current, terminal).Run();
+        return output.ToString();
+    }
+
+    [Fact]
     public void StaffCanSwitchOfficesButNotUseInactiveOrForeignAppointments()
     {
         var user = auth.Login("+79000000006", "123456");

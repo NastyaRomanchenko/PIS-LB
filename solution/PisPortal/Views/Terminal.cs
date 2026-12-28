@@ -34,11 +34,11 @@ public sealed class Terminal(TextReader input, TextWriter output)
         }
     }
 
-    public T Select<T>(string label, IReadOnlyList<T> items, Func<T, string> display)
+    public T Select<T>(string label, IReadOnlyList<T> items, Func<T, string> display, int? current = null)
     {
         if (items.Count == 0) throw new PortalError("Нет доступных вариантов.");
         for (var i = 0; i < items.Count; i++) Write($"  {i + 1}. {display(items[i])}");
-        return items[Number(label, 1, items.Count) - 1];
+        return items[Number(label, 1, items.Count, current) - 1];
     }
 
     public bool Yes(string label) => Number($"{label} (1 — да, 2 — нет)", 1, 2) == 1;

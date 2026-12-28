@@ -48,6 +48,7 @@ public sealed class ApplicationController(AppDbContext db, AuthService auth, App
     }
 
     public List<string> ListServiceAreas() => service.ListServiceAreas(Current());
+    public void CheckOrganization(ApplicationForm form) => service.CheckOrganization(Current(), form);
     public List<Organization> ListOrganizations(ServiceType type, string? place) =>
         service.ListOrganizations(Current(), type, place);
     public ApplicationList ListApplications(ApplicationStatus? status) => service.ListApplications(Current(), status);

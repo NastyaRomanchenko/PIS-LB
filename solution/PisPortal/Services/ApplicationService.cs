@@ -65,13 +65,15 @@ public class ApplicationService(
 
     private static bool CheckOrgTypeMatchesAppType(ServiceType orgType, ServiceType appType) => orgType == appType;
 
-    private void CheckOrganization(ApplicationForm form)
+    public void CheckOrganization(Actor actor, ApplicationForm form)
     {
+        RequireApplicant(actor);
         var org = organizations.FindById(form.OrgId);
         if (org == null || !CheckOrgTypeMatchesAppType(org.OrgType, form.AppType))
             throw new PortalError("Выберите организацию, которая оказывает эту услугу.", 422);
         if (form.AppType == ServiceType.Insurance && !org.Serves(form.PlaceOfStay))
-            throw new PortalError("Выбранный страховщик не обслуживает этот город.", 422);
+            throw new PortalError($"{org.Name} не обслуживает город {form.PlaceOfStay}. " +
+                "Подайте новое заявление страховщику, который работает в этом городе.", 422);
     }
 
     private void CheckExistingPolicy(Application application, DateTime now)
@@ -110,7 +112,7 @@ public class ApplicationService(
         form.CopyTo(application);
         var deadline = MedicalDeadline(application, now);
         using var transaction = db.Database.BeginTransaction();
-        CheckOrganization(form);
+        CheckOrganization(actor, form);
         if (applications.FindByApplicant(actor.User.Id).Any(a => a.SubmissionKey == form.SubmissionKey))
             throw new PortalError("Эта форма уже отправлена. Проверьте список заявлений.", 409);
         CheckExistingPolicy(application, now);
@@ -139,7 +141,7 @@ public class ApplicationService(
         var now = PortalClock.Now;
         validator.Validate(form, actor.User, now, request).RequireValid();
         validator.ValidateCorrection(application, form).RequireValid();
-        CheckOrganization(form);
+        CheckOrganization(actor, form);
         CheckExistingPolicy(application, now);
         form.CopyTo(application);
         application.ApplyCorrection(request);

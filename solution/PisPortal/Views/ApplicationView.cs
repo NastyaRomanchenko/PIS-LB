@@ -125,7 +125,7 @@ public sealed class ApplicationView(ApplicationController controller, PortalRule
     private void FillForm(ApplicationForm form, RequestForDocs? request)
     {
         if (form.AppType == ServiceType.Medical) new MedicalApplicationView(ui, rules).Fill(form);
-        else new InsuranceApplicationView(ui, rules).Fill(form);
+        else new InsuranceApplicationView(ui, rules, controller).Fill(form, isCorrection: request != null);
         documents.Attach(form, request);
     }
 
